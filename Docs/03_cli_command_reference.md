@@ -30,8 +30,8 @@ Global flags must appear **before** the subcommand (`colab [OPTIONS] COMMAND [AR
 | `stop` | `colab stop [-s NAME] [--all]` | Unassigns/terminates a session (by name or server endpoint) or all active sessions (`--all`), releasing compute units. |
 | `url` | `colab url [-s NAME] [--host URL] [--open]` | Prints a browser URL (`?dbu=...#datalabBackendUrl=...`) that attaches the Colab web UI to the existing CLI VM without creating a second runtime. |
 
-> [!WARNING]
-> An unrecognized `--gpu` string falls back to `A100` in the backend options, which often fails with HTTP `400` or `412` on accounts without A100 entitlement.
+> [!NOTE]
+> An unrecognized `--gpu` value is rejected before a VM is requested.
 
 ---
 
@@ -90,6 +90,6 @@ All file commands use the remote Jupyter Contents API (default `ls` path is `con
 
 ## Non-Interactive Agent Constraints
 
-When invoked by an AI agent (such as Antigravity's shell tool without a real TTY):
+When invoked by Codex from a shell tool without a real TTY:
 - **Safe to run**: `new`, `sessions`, `status`, `stop`, `restart-kernel`, `url`, `run`, `exec` (with `-f` or piped stdin), piped `repl` (`echo '...' | colab repl`), `ssh -s NAME -- CMD` (with `</dev/null`), `ls`, `upload`, `download`, `rm`, `install`, `log`, `usage`, `version`, `whoami`, `test-public-api`.
 - **Will hang / require a human**: `colab auth`, `colab drivemount`, unpiped `colab repl`, interactive `colab ssh` (without `-- CMD`), `colab edit`, and initial `--auth=oauth2` login when no keyring token exists yet.

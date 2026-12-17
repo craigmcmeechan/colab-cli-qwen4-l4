@@ -30,7 +30,7 @@ flowchart TD
 
 ### Step 1: Model & Runtime Download (Hugging Face)
 - **Repository**: `0xfaskety/Qwen4-35B-A3B-EXL3-2.65bpw-DFlash2-8L-sm89`
-- **Authentication**: Read `HF_TOKEN` at runtime from `/home/craigmcmeechan/.cache/huggingface/token` (`0600` permissions). Never embed the token in scripts, docs, or git-tracked files.
+- **Authentication**: Read `HF_TOKEN` at runtime from `~/.cache/huggingface/token` (`0600` permissions). Never embed the token in scripts, docs, or git-tracked files.
 - **Commands executed on the VM (`/content`)**:
   ```bash
   pip install -U "huggingface_hub[hf_transfer]"
@@ -38,7 +38,7 @@ flowchart TD
     0xfaskety/Qwen4-35B-A3B-EXL3-2.65bpw-DFlash2-8L-sm89 \
     --local-dir ./Qwen4-35B-A3B-EXL3-2.65bpw-DFlash2-8L-sm89
   ```
-- **Progress Reporting (Non-TTY & Token-Saving)**: Because `colab ssh -- bash -s` runs without a PTY, `hf download` runs in the background while the remote script queries `HfApi().repo_info(..., files_metadata=True)` for the total byte count and polls `du -sb` every 3s. Detailed progress bars are written to `--log-file` (`/tmp/colab-l4-qwen4-<session>.log`), while `stderr` emits only major milestones (`EVENT=DOWNLOAD_STARTED`, `EVENT=DOWNLOAD_PROGRESS` at 25%/50%/75%, and `EVENT=DOWNLOAD_COMPLETE`).
+- **Progress Reporting**: Because `colab ssh -- bash -s` runs without a PTY, `hf download` runs in the background while the remote script queries `HfApi().repo_info(..., files_metadata=True)` for the total byte count and polls `du -sb` every 3s. Detailed progress bars are written to `--log-file` (`/tmp/colab-l4-qwen4-<session>.log`). Codex reads that log and posts the latest downloaded bytes and rate in the conversation about every 20 seconds until completion, including unchanged progress.
 
 ### Step 2: Install Dependencies (Google Colab L4 / NVIDIA Ada `sm_89` / CUDA 12.x)
 ```bash
@@ -92,6 +92,16 @@ python runtime/serve_l4_turbo.py \
 ```
 
 Because model weight loading + CUDA graph / PTX initialization can take time, the server must be started in the background on the VM (logging to `/content/serve_l4_turbo.log`) and polled until port `8000` is accepting connections.
+
+### Future: startup visibility and compiled-kernel reuse
+
+The [model card](https://huggingface.co/0xfaskety/Qwen4-35B-A3B-EXL3-2.65bpw-DFlash2-8L-sm89) says its custom Ada `sm_89` operators are JIT-compiled by PyTorch/Ninja on first startup. In the current model runtime, [`l4_turbo_runtime.py`](https://huggingface.co/0xfaskety/Qwen4-35B-A3B-EXL3-2.65bpw-DFlash2-8L-sm89/blob/main/runtime/l4_turbo_runtime.py) calls `model.load(progressbar=False)` and `draft.load(progressbar=False)`. The CUDA extension modules call `torch.utils.cpp_extension.load_inline(..., verbose=False)` with fixed `/tmp/*_build` directories. The linked [`serve_l4_turbo.py`](https://huggingface.co/0xfaskety/Qwen4-35B-A3B-EXL3-2.65bpw-DFlash2-8L-sm89/blob/main/runtime/serve_l4_turbo.py) prints "Loading model", invokes `build_l4_turbo_generator(cfg)` as one long call, then prints "Ready" and performs a warmup before starting HTTP. This explains why `/content/serve_l4_turbo.log` can show only "Loading model" for several minutes while work continues.
+
+The [credited runtime adaptation](../skills/colab-l4-qwen4/runtime/l4_turbo_runtime.py) now emits named startup stages and elapsed times around target/draft loads, kernel patches, CUDA graph capture, and speculative verification. The launcher uploads it before model bootstrap and applies it before the server starts. Codex can retrieve the remote server log through the file API during readiness. Individual PyTorch/Ninja compiler steps remain hidden; enabling or capturing build output is a future improvement.
+
+The fixed build directories make it possible to experiment with archiving compiled extensions from a successful L4 run and restoring them on later VMs. During the first live run, ExLlamaV3's larger core build was observed under `/root/.cache/torch_extensions/py313_cu130/exllamav3_ext/`; its `build.ninja` listed 210 object builds. The completed ExLlamaV3 and three custom-kernel build directories were archived on the VM and copied to a private local cache using the CLI file API. The archive is 84,231,656 bytes (SHA-256 `c6082fb0bcbadf5ec81e082dcbd24f88cc16cd7271921cd092d4b095b76f47d8`). It is not in Git or restored automatically. A single `.so` may be insufficient because Ninja uses build inputs and metadata to decide whether to rebuild.
+
+Before reuse, record and compare the model source revision, extension source and flags, GPU architecture (`sm_89`), Python, PyTorch, CUDA toolkit/driver, compiler, and ABI. Keep archives private and verify a restored build with a clean startup and inference smoke test. A copied binary may be rejected or rebuilt by PyTorch/Ninja; cached extensions would only shorten compilation, not weight download, weight loading, or CUDA graph capture. A future benchmark should compare cold startup, restored-cache startup, and a mismatched-cache fallback before adopting this path.
 
 ### Step 4: Final Smoke Test (OpenAI API — Streaming, Reasoning & Tool Calling)
 Once the SSH tunnel (`127.0.0.1:8000 -> VM:127.0.0.1:8000`) is up, verify end-to-end inference from the **local host**:

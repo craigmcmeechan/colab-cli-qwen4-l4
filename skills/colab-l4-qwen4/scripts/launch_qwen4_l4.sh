@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 set -euo pipefail
+umask 077
 
 SESSION="qwen4-l4"
 MODE="A"
@@ -8,13 +9,15 @@ IDENTITY=""
 COLAB_CONFIG=""
 COLAB_AUTH=""
 HF_TOKEN_FILE="${HOME}/.cache/huggingface/token"
-READY_TIMEOUT=900
+READY_TIMEOUT=1800
 TUNNEL_CHECK_INTERVAL=60
 SKIP_SMOKE_TEST=0
 NO_TEARDOWN=0
 DAEMON=0
 LOG_FILE=""
 STATUS_FILE=""
+SCRIPT_DIR="$(CDPATH= cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
+RUNTIME_PATCH="${SCRIPT_DIR}/../runtime/l4_turbo_runtime.py"
 
 HF_REPO="0xfaskety/Qwen4-35B-A3B-EXL3-2.65bpw-DFlash2-8L-sm89"
 MODEL_DIR="Qwen4-35B-A3B-EXL3-2.65bpw-DFlash2-8L-sm89"
@@ -31,7 +34,7 @@ Provision a Colab L4 VM, deploy Qwen4-35B-A3B (EXL3 2.65bpw + DFlash2 sm_89),
 open an SSH port-forwarding tunnel on 127.0.0.1:PORT, and verify with a
 streaming OpenAI-compatible smoke test.
 
-Detailed progress is written to --log-file (for Orchestrator tailing), while
+Detailed progress is written to --log-file (for Codex tailing), while
 stdout/stderr emits only major lifecycle events to save agent tokens.
 
 Options:
@@ -47,7 +50,7 @@ Options:
       --hf-token-file PATH   Hugging Face token file (default: ~/.cache/huggingface/token)
       --log-file PATH        Shared progress log (default: /tmp/colab-l4-qwen4-<session>.log)
       --status-file PATH     Shared status JSON (default: /tmp/colab-l4-qwen4-<session>.status.json)
-      --timeout SEC          Readiness timeout in seconds (default: 900)
+      --timeout SEC          Readiness timeout in seconds (default: 1800)
       --tunnel-interval SEC  Periodic tunnel health check interval (default: 60)
       --skip-smoke-test      Skip the streaming curl smoke test
       --no-teardown          Keep the Colab VM running when this script exits
@@ -166,6 +169,7 @@ trap cleanup EXIT INT TERM HUP
 for bin in colab ssh curl python3; do
   command -v "$bin" >/dev/null 2>&1 || die "Required command '$bin' not found on PATH."
 done
+[[ -r "$RUNTIME_PATCH" ]] || die "Runtime patch '$RUNTIME_PATCH' is missing."
 
 if [[ -z "${HF_TOKEN:-}" ]]; then
   [[ -r "$HF_TOKEN_FILE" ]] || die "HF_TOKEN is not set and '$HF_TOKEN_FILE' is missing/unreadable."
@@ -218,6 +222,8 @@ write_status "SETTING_UP" "DOWN" "Provisioning Colab L4 VM"
 emit_event "SETTING_UP" "session=${SESSION} gpu=L4 mode=${MODE} log_file=${LOG_FILE} status_file=${STATUS_FILE}"
 colab_cmd new -s "$SESSION" --gpu L4 >> "$LOG_FILE" 2>&1
 VM_CREATED=1
+colab_cmd upload -s "$SESSION" "$RUNTIME_PATCH" /content/l4_turbo_runtime_codex.py >> "$LOG_FILE" 2>&1
+emit_event "RUNTIME_PATCH_UPLOADED" "staged=/content/l4_turbo_runtime_codex.py"
 
 # 3. Bootstrap dependencies, download model, and launch serve_l4_turbo.py
 MODE_ARGS=""
@@ -319,6 +325,8 @@ echo "[remote] EVENT=PIP_REQUIREMENTS_STARTED"
 cd "/content/$MODEL_DIR"
 pip install -q -r runtime/requirements.txt
 echo "[remote] EVENT=PIP_REQUIREMENTS_COMPLETE"
+cp /content/l4_turbo_runtime_codex.py runtime/l4_turbo_runtime.py
+echo "[remote] EVENT=RUNTIME_PATCH_APPLIED"
 
 pkill -f "runtime/serve_l4_turbo.py" >/dev/null 2>&1 || true
 nohup python runtime/serve_l4_turbo.py \\
@@ -336,6 +344,10 @@ echo \$! > /content/serve_l4_turbo.pid
 echo "[remote] EVENT=SERVER_LAUNCHED pid=\$(cat /content/serve_l4_turbo.pid)"
 REMOTE_EOF
 )
+REMOTE_PID=$!
+if ! wait "$REMOTE_PID"; then
+  die "Remote setup failed (see ${LOG_FILE})."
+fi
 
 # 4. Open SSH port-forwarding tunnel
 PROXY_CMD="colab"

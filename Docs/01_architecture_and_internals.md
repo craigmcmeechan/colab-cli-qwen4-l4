@@ -8,7 +8,7 @@ Colab CLI is structured as a fire-and-forget Python CLI (`requires-python >= 3.1
 
 ```mermaid
 flowchart TB
-    User["Developer / Antigravity Agent"] --> CLI["cli.py (Typer + AlphabeticalGroup)"]
+    User["Developer / Codex"] --> CLI["cli.py (Typer + AlphabeticalGroup)"]
     CLI --> Common["common.py (Lazy State Singleton)"]
     Common --> Auth["auth.py (oauth2 / adc)"]
     Common --> Store["state.py (StateStore + SettingsStore)"]

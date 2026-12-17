@@ -42,7 +42,7 @@ by running `uv tool install google-colab-cli` or `pip install google-colab-cli`.
 ### Provision
 - `colab new -s <name>` (CPU). Add `--gpu A100` or `--tpu v6e1` for accelerators. **Always pass `-s <name>`** — an omitted name is auto-generated as a random 6-hex string, which makes later commands ambiguous.
 - Supported `--gpu`: `T4`, `L4`, `G4`, `H100`, `A100`. Supported `--tpu`: `v5e1`, `v6e1`.
-- **Gotcha**: an unrecognized `--gpu` value silently falls back to **A100** (which then usually fails the next step). A `400` on `colab new` with an accelerator means no quota/entitlement for it on this account — fall back to `--gpu T4` or omit the flag for CPU.
+- An unrecognized `--gpu` value is rejected before a VM is requested. A `400` on `colab new` with a supported accelerator can mean no quota or entitlement for it on this account; try `--gpu T4` or CPU if suitable.
 - Accelerator availability is tier-gated; most accounts can only get CPU. Don't assume a GPU/TPU will allocate.
 
 ### Execute

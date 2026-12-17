@@ -1,6 +1,6 @@
-# AgyColabSkill — Specification Index
+# Colab L4 Qwen4 Skill — Specification Index
 
-This folder contains the complete specification for **AgyColabSkill**: an extended **Antigravity CLI (`agy`)** skill and automation workflow that programmatically provisions a Google Colab **L4 GPU** VM, deploys **`0xfaskety/Qwen4-35B-A3B-EXL3-2.65bpw-DFlash2-8L-sm89`** as an OpenAI-compatible inference server, and exposes it locally at `http://127.0.0.1:8000/v1` via an SSH tunnel for Herder's coding agents.
+This folder documents the [Codex skill](../skills/colab-l4-qwen4/SKILL.md) that provisions a Google Colab **L4 GPU** VM, deploys **`0xfaskety/Qwen4-35B-A3B-EXL3-2.65bpw-DFlash2-8L-sm89`** as an OpenAI-compatible inference server, and exposes it locally at `http://127.0.0.1:8000/v1` through an SSH tunnel.
 
 ---
 
@@ -8,10 +8,10 @@ This folder contains the complete specification for **AgyColabSkill**: an extend
 
 | Document | Scope |
 | :--- | :--- |
-| [01 — Architecture & Herder Workflow](01_architecture_and_herder_workflow.md) | End-to-end integration with Herder (**Orchestrator**, **Development**, and **Colab Management** tabs), `agy`, `colab` CLI, and VM lifecycle management. |
+| [01 — Architecture & Codex Workflow](01_architecture_and_codex_workflow.md) | Codex, `colab` CLI, inference endpoint, and VM lifecycle. |
 | [02 — VM Provisioning & Model Spec](02_vm_provisioning_and_model_spec.md) | Colab L4 hardware spec, `HF_TOKEN` secret handling, Hugging Face download (`hf_transfer`), dependency install, serving profiles (**A**, **B**, **C**), and the OpenAI streaming smoke test. |
 | [03 — SSH Tunnel & Security Spec](03_ssh_tunnel_and_security_spec.md) | `colab ssh --proxy-mode` WebSocket bridge, `ssh -N -L` port forwarding, `ed25519`/`ecdsa` key authentication (`X-Colab-Ssh-Pubkey`), agent forwarding, and concurrency/security rules. |
-| [04 — Antigravity Skill & Script Spec](04_antigravity_skill_and_script_spec.md) | Exact design of the extended Antigravity `SKILL.md`, global vs. workspace installation, CLI/script interface, readiness polling, and signal-safe teardown. |
+| [04 — Codex Skill & Script Spec](04_codex_skill_and_script_spec.md) | Global Codex installation, CLI/script interface, progress reporting, readiness, and teardown. |
 
 ---
 
@@ -22,4 +22,4 @@ This folder contains the complete specification for **AgyColabSkill**: an extend
 - **Local OpenAI Endpoint**: `http://127.0.0.1:8000/v1`
 - **Colab Machine Spec**: `--gpu L4` (Ada Lovelace `sm_89`, single fixed machine shape)
 - **HF Token Location**: `~/.cache/huggingface/token` (`0600` owner-only permissions; never stored in git)
-- **Shared Orchestrator Log & Status**: `/tmp/colab-l4-qwen4-<session>.log` and `/tmp/colab-l4-qwen4-<session>.status.json`
+- **Progress Log & Status**: `/tmp/colab-l4-qwen4-<session>.log` and `/tmp/colab-l4-qwen4-<session>.status.json`; Codex posts the latest download progress about every 20 seconds.

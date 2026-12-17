@@ -52,7 +52,7 @@ colab exec -s ml-exp -f analysis.ipynb
 # Byte-exact one-shot shell command on an existing VM
 colab ssh -s ml-exp -- 'nvidia-smi | head -n 5'
 
-# OpenSSH ProxyCommand entry in ~/.ssh/config for VS Code / Cursor / Antigravity IDE
+# OpenSSH ProxyCommand entry in ~/.ssh/config for an SSH-capable IDE
 # Host colab-dev
 #   User root
 #   ProxyCommand colab ssh --proxy-mode -s ml-exp --gpu T4 --rm
