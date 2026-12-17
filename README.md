@@ -1,16 +1,75 @@
-# Colab CLI
+# Codex Colab Remote Inference
 
-A command-line interface for Google Colab. Provision high-performance CPU, GPU, and TPU runtimes, execute local code, manage remote files, and orchestrate automated cloud pipelines — directly from your terminal.
+This repository combines the [Google Colab CLI](https://github.com/googlecolab/google-colab-cli) with a [Codex skill](skills/colab-l4-qwen4/SKILL.md) and [launcher](skills/colab-l4-qwen4/scripts/launch_qwen4_l4.sh) for an on-demand remote inference server. Codex provisions a Colab **L4 GPU** VM, downloads [this specific Qwen4-35B EXL3/DFlash2 model](https://huggingface.co/0xfaskety/Qwen4-35B-A3B-EXL3-2.65bpw-DFlash2-8L-sm89), starts its OpenAI-compatible server, and forwards it over SSH to `http://127.0.0.1:8000/v1` on your machine. The model includes custom Ada `sm_89` CUDA/PTX kernels. Its model card reports up to **9.11×** mean throughput versus a `llama.cpp Q4_K_M` baseline in the **Nucleus-94** profile; this launcher's default profile is **A**, so that figure is a model-card result, not a measured promise for this setup.
 
-Designed to support seamless developer productivity, headless automation, and AI agent integrations.
+The first live model download transferred about 34.1 GiB. The launcher writes detailed progress to a local log; Codex checks that log and posts an update about every 20 seconds until the download completes. Once the streaming smoke test passes, the endpoint remains available for local AI clients until its tunnel and Colab VM are stopped.
 
-[Demo](https://github.com/user-attachments/assets/656226a9-af13-4fdb-8eda-d7de747336a2)
+First startup can take additional time after the download because the model loads weights and JIT-compiles custom CUDA kernels. Our [credited runtime adaptation](skills/colab-l4-qwen4/runtime/l4_turbo_runtime.py) logs the major load and kernel stages with elapsed times to the remote server log. The [model specification](ColabSkill/02_vm_provisioning_and_model_spec.md) describes compatibility checks for future reuse of compiled kernels; cache restoration is not enabled yet.
+
+```mermaid
+flowchart LR
+    Codex --> Launcher[Codex skill and launcher]
+    Launcher --> Colab[Colab L4 VM and Qwen4 server]
+    Clients[Local AI clients] --> Tunnel[127.0.0.1:8000 SSH tunnel]
+    Tunnel --> Colab
+```
 
 > [!NOTE]
 > **Platform support:** the Colab CLI currently supports **Linux and macOS** only. Windows is not supported at this time.
 
-> [!TIP]
-> Looking for in-notebook, interactive agent-assisted coding instead of a terminal workflow? See the [Colab MCP Server](https://github.com/googlecolab/colab-mcp).
+## Install
+
+Run from the repository root:
+
+```bash
+./install.sh
+```
+
+The installer adds `uv` if needed using [Astral's standalone installer](https://docs.astral.sh/uv/getting-started/installation/), installs `google-colab-cli` as a user tool, and copies the custom skill to `${CODEX_HOME:-~/.codex}/skills/colab-l4-qwen4`. It leaves an existing skill directory untouched. Start a new Codex turn after installation so the skill is discovered.
+
+Before launching, you need Colab access with L4 entitlement, a matching ed25519 or ECDSA SSH key pair, and a Hugging Face account with an [access token](https://huggingface.co/settings/tokens) that can download the linked model. Store the token at `~/.cache/huggingface/token` with `0600` permissions; the launcher reads it from that file. Keep the token out of the repository and chat logs.
+
+Run `colab sessions` once to check CLI authentication. If there is no cached OAuth credential, the CLI prints a Google sign-in URL and prompts for a pasted code. Alternatively, configure Application Default Credentials and run `colab --auth=adc sessions`. **`colab auth` is a different command:** it gives programs inside an already running VM Google Cloud credentials and is not required to authenticate this CLI or download the Hugging Face model.
+
+## Launch and use the endpoint
+
+Ask Codex to start the `colab-l4-qwen4` skill and make the model available. The skill runs the launcher, reports progress every 20 seconds during the download, and verifies a streaming chat completion. To run it directly:
+
+```bash
+bash ~/.codex/skills/colab-l4-qwen4/scripts/launch_qwen4_l4.sh --daemon
+```
+
+The upstream model provides three serving profiles. Select one with the launcher's `--mode` flag. The throughput figures below are from the upstream model card, not measurements from this repository.
+
+| Mode | Upstream profile | Launcher setting | Upstream reported mean throughput |
+| --- | --- | --- | --- |
+| **A** (default) | Recommended production, repetition-safe AG-FSD and anti-loop guards | `--mode A` | 150–195 tokens/s range |
+| **B** | Strict lossless verification | `--mode B` (`--disable-spec-verify`) | 133.0 tokens/s |
+| **C** | Quality `he_82_05` | `--mode C` (four `--spec-*` tuning flags) | 151.7 tokens/s, 22/22 Top-200 |
+
+To switch profiles, stop the current session and launch again with the chosen `--mode`. The current endpoint uses A.
+
+When ready, local clients use **base URL** `http://127.0.0.1:8000/v1` and **model** `qwen4-35b-a3b-l4-turbo`. The local tunnel binds to loopback only. The detailed log and status file are `/tmp/colab-l4-qwen4-qwen4-l4.log` and `/tmp/colab-l4-qwen4-qwen4-l4.status.json`. Use `--session`, `--port`, `--identity`, `--config`, or `--auth` to change the defaults; see the [workflow spec](ColabSkill/README.md).
+
+The server implements `POST /v1/chat/completions` with both `"stream": true` (server-sent events) and `"stream": false` (one JSON response). It does not implement the separate `POST /v1/completions` route. The default local setup needs no API key; if a client requires one, use a placeholder such as `local`. Do not enter your Hugging Face token as the client API key.
+
+To stop the default daemon session, ask Codex to stop it or run:
+
+```bash
+kill "$(cat /tmp/colab-l4-qwen4-qwen4-l4.pid)"
+colab stop -s qwen4-l4
+colab sessions
+```
+
+The L4 VM consumes Colab resources while it remains allocated. The endpoint depends on the local SSH tunnel staying alive.
+
+## Model source and credits
+
+The model, serving code, and custom CUDA kernels come from [0xfaskety's Qwen4 L4 model repository](https://huggingface.co/0xfaskety/Qwen4-35B-A3B-EXL3-2.65bpw-DFlash2-8L-sm89). Its model card credits the [Alibaba Qwen Team's foundation model](https://huggingface.co/Qwen/Qwen4-35B-A3B), [turboderp's EXL3 quantization](https://huggingface.co/turboderp/Qwen4-35B-A3B-exl3) and [ExLlamaV3](https://github.com/turboderp-org/exllamav3), and [RadixArk's initial DFlash2 architecture](https://huggingface.co/RadixArk/Qwen4-35B-A3B-Dflash2). The model repository identifies Apache-2.0 as its license. See the [copied license, requirements, and source revision](vendor/qwen4_l4/SOURCE.md). This repository's Codex orchestration and launcher are separate additions; the performance results quoted above belong to the model's authors.
+
+## General Colab CLI
+
+The bundled CLI also provisions CPU, GPU, and TPU runtimes, executes local Python or notebooks remotely, manages files, and exports session history. Its command reference follows below; the [general `colab-operator` skill](skills/colab-operator/SKILL.md) covers those operations.
 
 ---
 
@@ -25,29 +84,7 @@ Designed to support seamless developer productivity, headless automation, and AI
 
 ---
 
-## Installation
-
-Install the package using `uv` (recommended) or standard `pip`:
-
-```bash
-# Using uv (recommended)
-uv tool install google-colab-cli
-
-# Using pip
-pip install google-colab-cli
-```
-
-### Google Antigravity Plugin
-
-Install the bundled [`colab-operator`](skills/colab-operator/SKILL.md) skill and [Colab MCP Server](https://github.com/googlecolab/colab-mcp) (requires [`uv`](https://docs.astral.sh/uv/)) in [Google Antigravity](https://antigravity.google):
-
-```bash
-agy plugin install https://github.com/googlecolab/google-colab-cli
-```
-
----
-
-## Quick Start
+## General CLI quick start
 
 Run a CPU-based VM runtime, execute some code, and clean up:
 

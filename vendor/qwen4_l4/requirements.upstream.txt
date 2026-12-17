@@ -1,0 +1,10 @@
+# Core runtime dependencies for Qwen4-35B-A3B L4 Turbo v10 (NVIDIA Ada Lovelace sm_89)
+torch>=2.5.0
+exllamav3>=0.0.18
+safetensors>=0.4.5
+huggingface_hub>=0.26.0
+hf_transfer>=0.1.8
+fastapi>=0.115.0
+uvicorn[standard]>=0.32.0
+pydantic>=2.9.0
+ninja>=1.11.1

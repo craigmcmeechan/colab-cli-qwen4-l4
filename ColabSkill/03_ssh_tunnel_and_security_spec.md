@@ -29,7 +29,7 @@ sequenceDiagram
 ### Key-Type Constraint
 - **Accepted**: `ssh-ed25519`, `ecdsa-sha2-nistp256`, `ecdsa-sha2-nistp384`, `ecdsa-sha2-nistp521`.
 - **Rejected**: `ssh-rsa` (Colab's `sshd` returns HTTP `400`).
-- **Local Host Note**: Currently `~/.ssh/` on this host contains `dsh-dev-server.pub` without `id_ed25519.pub` or `id_ecdsa.pub`. Before running the SSH workflow, either generate `~/.ssh/id_ed25519` (`ssh-keygen -t ed25519`) or verify and pass `-i` pointing to an `ed25519`/`ecdsa` key.
+- **Local Host Note**: The launcher needs a matching ed25519 or ECDSA private/public key pair. It scans default and other keys in `~/.ssh/`, or accepts `-i` for an explicit pair.
 
 ---
 
@@ -70,5 +70,5 @@ ssh -N \
 
 ## 4. Secret & Credential Hygiene
 
-1. **HF Token**: Stored at `~/.cache/huggingface/token` with `0600` permissions. Passed to the VM via stdin/env at runtime (never written into `AgyColabSkill/`, `Docs/`, or shell history if avoidable — e.g., read from file inside the script and piped securely).
+1. **HF Token**: Stored at `~/.cache/huggingface/token` with `0600` permissions. Passed to the VM via stdin/env at runtime; never write it into source, documentation, shell history, chat updates, or logs.
 2. **Colab Auth**: CLI uses `--auth=oauth2` (keyring) or `--auth=adc` (`gcloud`). `colab` state files (`sessions.json`, `settings.json`, `colab.log`) are maintained at `0600` by `colab-cli`.
